@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Core 5000</title>
+<meta name="theme-color" content="#14532d">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{--bg:#f6f7f5;--card:#fff;--ink:#17211b;--mute:#5d6a62;--line:#dde3de;--acc:#14532d}
+@media (prefers-color-scheme:dark){:root{--bg:#101512;--card:#19201b;--ink:#e7ede9;--mute:#9aa89f;--line:#2c3830;--acc:#2f8f57}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:640px;padding:12px;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+h1{margin:4px 0 10px;font-size:1.3rem}
+button,input,textarea{font:inherit;color:inherit}
+button{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px;cursor:pointer}
+button[aria-pressed="true"]{background:var(--acc);border-color:var(--acc);color:#fff}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.letters{display:flex;gap:6px;overflow-x:auto;margin-bottom:8px}
+input,textarea{width:100%;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px}
+#count{color:var(--mute);font-size:.85rem;margin:8px 0}
+article{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:10px}
+article.known{opacity:.55}
+.top{display:flex;align-items:center;gap:8px}
+h3{margin:0;font-size:1.15rem;flex:1}
+.pos{color:var(--mute);font-size:.85rem}
+.hi{font-size:1.25rem;margin-top:4px}
+.def,.hm,.ex{margin-top:5px}.ex{color:var(--mute);font-style:italic}
+body.hide article:not(.open) .hi,body.hide article:not(.open) .def,body.hide article:not(.open) .hm,body.hide article:not(.open) .ex{filter:blur(7px);user-select:none}
+footer{color:var(--mute);font-size:.85rem;margin:20px 0}
+footer button{margin:8px 8px 0 0}
+</style></head>
+<body>
+<h1>Core 5000</h1>
+<div class="row" id="levels"></div>
+<div class="row"><button id="todayBtn">Today's 10</button><button id="reviewBtn">Review</button><button id="hideBtn">Hide answers</button><button id="knownBtn">Hide known</button></div>
+<div class="letters" id="letters"></div>
+<input type="search" id="q" placeholder="Search English or Hindi" autocomplete="off">
+<div id="count">Loading…</div>
+<main id="list"></main>
+<button id="more" hidden>Show more</button>
+<footer>
+<div>Progress is saved on this phone only.</div>
+<button id="copyBtn">Copy my progress</button><button id="restoreBtn">Restore from text</button>
+<div id="box" hidden><textarea id="txt" rows="4"></textarea><button id="restoreGo">Restore</button></div>
+<div id="msg"></div>
+</footer>
+<script>
+(function(){
+var $=function(i){return document.getElementById(i)},all=function(s){return document.querySelectorAll(s)};
+var esc=function(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})};
+function get(k,d){try{return JSON.parse(localStorage.getItem('core5000_'+k))||d}catch(e){return d}}
+function put(k,v){try{localStorage.setItem('core5000_'+k,JSON.stringify(v))}catch(e){}}
+var known=new Set(get('known',[])),learn=get('learn',{}),today=get('today',{});
+var level='all',letter='',hide=false,hideKnown=false,view='',data=[],list=[],shown=0,STEPS=[1,3,7,30];
+function key(w){return w[0]+'|'+w[1]}
+function day(n){var d=new Date();d.setDate(d.getDate()+(n||0));return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2)}
+function due(k){return !!learn[k]&&learn[k].due<=day()&&!known.has(k)}
+function levelOK(w){return level==='all'||w[2]===level}
+function todaySet(){
+  if(today.date!==day())today={date:day(),sets:{}};
+  if(!today.sets[level]){
+    var pool=data.filter(function(w){return levelOK(w)&&!known.has(key(w))&&!learn[key(w)]}),set=[];
+    if((level==='C1'||level==='B2')&&pool.some(function(w){return w[4]}))pool=pool.filter(function(w){return w[4]});
+    while(set.length<10&&pool.length)set.push(key(pool.splice(Math.floor(Math.random()*pool.length),1)[0]));
+    set.forEach(function(k){learn[k]={s:0,due:day(STEPS[0])}});
+    today.sets[level]=set;put('learn',learn);put('today',today);
+  }
+  return new Set(today.sets[level]);
+}
+function status(){
+  var n=data.filter(function(w){return due(key(w))}).length;
+  $('reviewBtn').textContent='Review ('+n+' due)';
+  $('count').textContent='Showing '+list.length+' of '+data.length+' · Known: '+data.filter(function(w){return known.has(key(w))}).length;
+  $('todayBtn').setAttribute('aria-pressed',view==='today');
+  $('reviewBtn').setAttribute('aria-pressed',view==='review');
+  $('hideBtn').setAttribute('aria-pressed',hide);
+  $('knownBtn').setAttribute('aria-pressed',hideKnown);
+  all('[data-l]').forEach(function(b){b.setAttribute('aria-pressed',b.dataset.l===level)});
+  all('[data-a]').forEach(function(b){b.setAttribute('aria-pressed',b.dataset.a===letter)});
+  document.body.classList.toggle('hide',hide||view==='review');
+}
+function card(w){
+  var k=key(w),K=known.has(k);
+  return '<article class="'+(K?'known':'')+'" data-k="'+esc(k)+'"><div class="top"><h3>'+esc(w[0])+'</h3>'+
+   '<button class="say" aria-label="Pronounce">🔊</button><button class="ln" aria-label="Learn this word" aria-pressed="'+!!learn[k]+'">'+(learn[k]?'★':'☆')+'</button><button class="kn" aria-label="Mark as known" aria-pressed="'+K+'">✓</button></div>'+
+   '<div class="pos">'+esc(w[1])+'</div><div class="hi" lang="hi">'+esc(w[3])+'</div>'+
+   (w[4]?'<div class="def">'+esc(w[4])+'</div><div class="hm" lang="hi">अर्थ: '+esc(w[5])+'</div><div class="ex">'+esc(w[6])+'</div>':'')+
+   (view==='review'?'<div class="row" style="margin:10px 0 0"><button class="ok">Remembered</button><button class="no">Forgot</button></div>':'')+'</article>';
+}
+function more(){
+  $('list').insertAdjacentHTML('beforeend',list.slice(shown,shown+60).map(card).join(''));
+  shown=Math.min(shown+60,list.length);$('more').hidden=shown>=list.length;
+}
+function render(){
+  var q=$('q').value.trim().toLowerCase(),t=view==='today'?todaySet():null;
+  list=data.filter(function(w){
+    var k=key(w);
+    if(view==='review')return due(k);
+    if(t)return t.has(k);
+    return levelOK(w)&&(!letter||w[0][0].toLowerCase()===letter)&&!(hideKnown&&known.has(k))&&(!q||w[0].toLowerCase().indexOf(q)>=0||w[3].indexOf(q)>=0||(w[4]&&(w[4].toLowerCase().indexOf(q)>=0||w[5].indexOf(q)>=0)));
+  });
+  shown=0;$('list').innerHTML='';status();more();
+  if(!list.length)$('list').innerHTML='<p>'+(view==='review'?'Nothing is due for review today.':'No words match.')+'</p>';
+}
+$('list').addEventListener('click',function(e){
+  var a=e.target.closest('article');if(!a)return;
+  var k=a.dataset.k,b=e.target.closest('button');
+  if(!b){a.classList.toggle('open');return}
+  if(b.className==='say'){if('speechSynthesis' in window){speechSynthesis.cancel();var u=new SpeechSynthesisUtterance(a.querySelector('h3').textContent.replace(/\(.*?\)/g,''));u.lang='en-US';u.rate=.9;speechSynthesis.speak(u)}return}
+  if(b.className==='ln'){if(learn[k])delete learn[k];else{learn[k]={s:0,due:day(STEPS[0])};known.delete(k)}}
+  if(b.className==='kn'){if(known.has(k))known.delete(k);else{known.add(k);delete learn[k]}}
+  if(b.className==='ok'&&learn[k]){if(learn[k].s+1<STEPS.length){learn[k].s++;learn[k].due=day(STEPS[learn[k].s])}else{delete learn[k];known.add(k)}}
+  if(b.className==='no'&&learn[k])learn[k]={s:0,due:day(STEPS[0])};
+  put('known',Array.from(known));put('learn',learn);
+  var gone=(view==='review'&&!due(k))||(hideKnown&&known.has(k));
+  if(gone){a.remove();list=list.filter(function(w){return key(w)!==k});shown--;if(!list.length)render()}
+  else{var w=list.filter(function(w){return key(w)===k})[0];if(w){var open=a.classList.contains('open');a.insertAdjacentHTML('afterend',card(w));if(open)a.nextSibling.classList.add('open');a.remove()}}
+  status();
+});
+function chip(box,attr,val,text){var b=document.createElement('button');b.dataset[attr]=val;b.textContent=text;$(box).appendChild(b)}
+['all','A1','A2','B1','B2','C1'].forEach(function(l){chip('levels','l',l,l==='all'?'All':l)});
+chip('letters','a','','All');'abcdefghijklmnopqrstuvwxyz'.split('').forEach(function(c){chip('letters','a',c,c.toUpperCase())});
+$('levels').onclick=function(e){var b=e.target.closest('button');if(!b)return;level=b.dataset.l;if(view==='review')view='';render()};
+$('letters').onclick=function(e){var b=e.target.closest('button');if(!b)return;letter=b.dataset.a;view='';render()};
+$('todayBtn').onclick=function(){view=view==='today'?'':'today';render()};
+$('reviewBtn').onclick=function(){view=view==='review'?'':'review';render()};
+$('hideBtn').onclick=function(){hide=!hide;all('article.open').forEach(function(a){a.classList.remove('open')});status()};
+$('knownBtn').onclick=function(){hideKnown=!hideKnown;view='';render()};
+$('q').oninput=function(){view='';render()};
+$('more').onclick=more;
+$('copyBtn').onclick=function(){var t=JSON.stringify({known:Array.from(known),learn:learn});$('box').hidden=false;$('txt').value=t;$('txt').select();if(navigator.clipboard)navigator.clipboard.writeText(t).then(function(){$('msg').textContent='Copied.'},function(){})};
+$('restoreBtn').onclick=function(){$('box').hidden=false;$('txt').value=''};
+$('restoreGo').onclick=function(){try{var o=JSON.parse($('txt').value);o.known.forEach(function(k){known.add(k)});Object.assign(learn,o.learn||{});put('known',Array.from(known));put('learn',learn);$('msg').textContent='Restored.';render()}catch(e){$('msg').textContent='That text is not a valid backup.'}};
+fetch('data.json').then(function(r){return r.json()}).then(function(d){data=d;render()}).catch(function(){$('count').textContent='Could not load the word list.'});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(function(){});
+})();
+</script>
+</body></html>
