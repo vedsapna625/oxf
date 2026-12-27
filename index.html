@@ -60,7 +60,7 @@ function todaySet(){
   if(today.date!==day())today={date:day(),sets:{}};
   if(!today.sets[level]){
     var pool=data.filter(function(w){return levelOK(w)&&!known.has(key(w))&&!learn[key(w)]}),set=[];
-    if((level==='C1'||level==='B2')&&pool.some(function(w){return w[4]}))pool=pool.filter(function(w){return w[4]});
+    if((level==='C1'||level==='B2'||level==='B1'||level==='A2'||level==='A1')&&pool.some(function(w){return w[4]}))pool=pool.filter(function(w){return w[4]});
     while(set.length<10&&pool.length)set.push(key(pool.splice(Math.floor(Math.random()*pool.length),1)[0]));
     set.forEach(function(k){learn[k]={s:0,due:day(STEPS[0])}});
     today.sets[level]=set;put('learn',learn);put('today',today);
